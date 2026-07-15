@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuroPista · Coches que aprenden a conducir</title>
+<style>
+  :root{
+    --pizarra:#1b2431;      /* fondo: pizarra azulada de taller */
+    --pizarra-2:#232f40;
+    --tiza:#e8e4d8;         /* texto: tiza cálida */
+    --ambar:#f2a541;        /* acento: ámbar de faro */
+    --verde-tele:#7fb685;   /* telemetría ok */
+    --rojo-tele:#d1605e;    /* choque */
+    --linea:#3a4a60;
+    font-size:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--pizarra);
+    color:var(--tiza);
+    font-family:Georgia,'Times New Roman',serif;
+    min-height:100vh;display:flex;flex-direction:column;align-items:center;
+  }
+  header{width:100%;max-width:960px;padding:2rem 1rem 1rem;}
+  h1{font-size:2rem;font-weight:normal;letter-spacing:.02em}
+  h1 em{color:var(--ambar);font-style:normal}
+  .sub{font-family:'Courier New',monospace;font-size:.8rem;color:#8fa0b8;margin-top:.35rem}
+  main{width:100%;max-width:960px;padding:0 1rem 3rem}
+  #lienzo{width:100%;border:1px solid var(--linea);border-radius:6px;background:var(--pizarra-2);display:block;touch-action:none}
+  .panel{
+    display:flex;flex-wrap:wrap;gap:1rem;align-items:center;
+    font-family:'Courier New',monospace;font-size:.85rem;
+    border:1px solid var(--linea);border-top:none;border-radius:0 0 6px 6px;
+    padding:.75rem 1rem;background:#161e29;
+  }
+  .dato b{color:var(--ambar);font-weight:normal}
+  button{
+    font-family:'Courier New',monospace;font-size:.85rem;
+    background:none;border:1px solid var(--ambar);color:var(--ambar);
+    padding:.4rem .9rem;border-radius:4px;cursor:pointer;
+  }
+  button:hover,button:focus-visible{background:var(--ambar);color:var(--pizarra);outline:none}
+  label{font-family:'Courier New',monospace;font-size:.8rem;display:flex;gap:.5rem;align-items:center}
+  input[type=range]{accent-color:var(--ambar)}
+  .nota{margin-top:1.25rem;line-height:1.6;color:#b9c2d0;max-width:64ch}
+  .nota code{font-family:'Courier New',monospace;color:var(--ambar)}
+  @media (prefers-reduced-motion: reduce){ .parpadeo{animation:none} }
+</style>
+</head>
+<body>
+<header>
+  <h1>NeuroPista<em>_</em></h1>
+  <p class="sub">algoritmo genético + red neuronal · nadie programa a estos coches: evolucionan</p>
+</header>
+<main>
+  <canvas id="lienzo" width="928" height="520" aria-label="Simulación de coches evolucionando en un circuito"></canvas>
+  <div class="panel">
+    <span class="dato">gen <b id="gen">1</b></span>
+    <span class="dato">vivos <b id="vivos">0</b></span>
+    <span class="dato">récord <b id="record">0</b> m</span>
+    <span class="dato">mejor gen. <b id="mejor">0</b> m</span>
+    <label>mutación <input type="range" id="mutacion" min="1" max="30" value="8"> <span id="mutval">8%</span></label>
+    <label>velocidad <input type="range" id="turbo" min="1" max="6" value="1"> <span id="turboval">×1</span></label>
+    <button id="reiniciar">reiniciar evolución</button>
+  </div>
+  <p class="nota">
+    Cada coche lleva una red neuronal diminuta (<code>5 sensores → 6 neuronas → giro + acelerador</code>).
+    En la generación 1 los pesos son aleatorios y chocan en segundos. Cuando mueren todos,
+    los que llegaron más lejos se cruzan entre sí, sus «hijos» heredan los pesos con
+    pequeñas mutaciones, y la pista vuelve a empezar. En torno a la generación 15–30
+    suele aparecer un linaje que completa vueltas enteras.
+  </p>
+</main>
+<script>
+(() => {
+"use strict";
+const cv = document.getElementById('lienzo');
+const cx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
+/* ---------- pista: anillo deformado por ruido ---------- */
+const CX = W/2, CY = H/2;
+const PUNTOS = 64;
+let ext = [], int_ = [], checkpoints = [];
+function construirPista(semilla){
+  ext = []; int_ = []; checkpoints = [];
+  const rBase = Math.min(W,H)*0.42, ancho = 62;
+  let fase1 = semilla*7.3, fase2 = semilla*3.1;
+  for(let i=0;i<PUNTOS;i++){
+    const a = i/PUNTOS*Math.PI*2;
+    const r = rBase + Math.sin(a*3+fase1)*34 + Math.cos(a*5+fase2)*18;
+    const rx = 1.28, ry = 0.9; // achatar a lo ancho del canvas
+    ext.push({x:CX+Math.cos(a)*(r+ancho/2)*rx, y:CY+Math.sin(a)*(r+ancho/2)*ry});
+    int_.push({x:CX+Math.cos(a)*(r-ancho/2)*rx, y:CY+Math.sin(a)*(r-ancho/2)*ry});
+    checkpoints.push({x:CX+Math.cos(a)*r*rx, y:CY+Math.sin(a)*r*ry});
+  }
+}
+
+/* segmentos de muro (ext + int) */
+let muros = [];
+function construirMuros(){
+  muros = [];
+  for(const anillo of [ext, int_])
+    for(let i=0;i<anillo.length;i++)
+      muros.push([anillo[i], anillo[(i+1)%anillo.length]]);
+}
+
+/* intersección rayo-segmento (devuelve distancia o null) */
+function rayoSeg(px,py,dx,dy,a,b){
+  const x1=a.x,y1=a.y,x2=b.x,y2=b.y;
+  const den = (x1-x2)*(-dy) - (y1-y2)*(-dx);
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((x1-px)*(-dy) - (y1-py)*(-dx)) / den;
+  const u = ((x1-px)*(y1-y2) - (y1-py)*(x1-x2)) / den;
+  if (t>=0 && t<=1 && u>0) return u;
+  return null;
+}
+
+/* ---------- red neuronal 5-6-2 ---------- */
+const NI=5, NH=6, NO=2;
+const NPESOS = NI*NH + NH + NH*NO + NO;
+function tanh(x){ return Math.tanh(x); }
+function evaluar(pesos, entradas){
+  let k=0;
+  const h = new Array(NH);
+  for(let j=0;j<NH;j++){
+    let s=0;
+    for(let i=0;i<NI;i++) s += entradas[i]*pesos[k++];
+    h[j] = tanh(s + pesos[NI*NH + j]);
+  }
+  k = NI*NH + NH;
+  const o = new Array(NO);
+  for(let j=0;j<NO;j++){
+    let s=0;
+    for(let i=0;i<NH;i++) s += h[i]*pesos[k++];
+    o[j] = tanh(s + pesos[NI*NH+NH+NH*NO + j]);
+  }
+  return o; // [giro, acelerador]
+}
+
+/* ---------- coche ---------- */
+const ANGULOS_SENSOR = [-Math.PI/2.2, -Math.PI/4.4, 0, Math.PI/4.4, Math.PI/2.2];
+const ALCANCE = 130;
+class Coche{
+  constructor(pesos){
+    this.pesos = pesos || Array.from({length:NPESOS}, () => (Math.random()*2-1));
+    this.reset();
+  }
+  reset(){
+    const p0 = checkpoints[0], p1 = checkpoints[1];
+    this.x = p0.x; this.y = p0.y;
+    this.ang = Math.atan2(p1.y-p0.y, p1.x-p0.x);
+    this.v = 0; this.vivo = true;
+    this.fitness = 0; this.cp = 1; this.vueltas = 0;
+    this.ocioso = 0;
+    this.sensores = [0,0,0,0,0];
+  }
+  leerSensores(){
+    for(let s=0;s<ANGULOS_SENSOR.length;s++){
+      const a = this.ang + ANGULOS_SENSOR[s];
+      const dx = Math.cos(a)*ALCANCE, dy = Math.sin(a)*ALCANCE;
+      let min = 1;
+      for(const [m1,m2] of muros){
+        const u = rayoSeg(this.x,this.y,dx,dy,m1,m2);
+        if(u!==null && u<min) min = u;
+      }
+      this.sensores[s] = min; // 0 = pegado al muro, 1 = libre
+    }
+  }
+  paso(dt){
+    if(!this.vivo) return;
+    this.leerSensores();
+    const [giro, acel] = evaluar(this.pesos, this.sensores);
+    this.ang += giro * 0.065 * dt;
+    this.v += (acel*0.5+0.55) * 0.14 * dt;   // sesgo a avanzar
+    this.v *= 0.965;
+    this.x += Math.cos(this.ang)*this.v*dt;
+    this.y += Math.sin(this.ang)*this.v*dt;
+
+    // choque: sensor central o laterales casi a cero
+    if (Math.min(...this.sensores)*ALCANCE < 7) { this.vivo=false; return; }
+
+    // progreso por checkpoints
+    const obj = checkpoints[this.cp % PUNTOS];
+    const d = Math.hypot(obj.x-this.x, obj.y-this.y);
+    if (d < 46){
+      this.cp++; this.fitness++;
+      if (this.cp % PUNTOS === 0) this.vueltas++;
+      this.ocioso = 0;
+    } else {
+      this.ocioso += dt;
+      if (this.ocioso > 260) this.vivo = false; // se ha quedado dando vueltas
+    }
+  }
+}
+
+/* ---------- genética ---------- */
+const POBLACION = 60;
+let coches = [], gen = 1, recordGlobal = 0, mejorGen = 0;
+let tasaMutacion = 0.08, turbo = 1, semilla = 1;
+
+function nuevaPoblacion(){
+  coches = Array.from({length:POBLACION}, () => new Coche());
+}
+function torneo(pool){
+  let mejor = pool[Math.floor(Math.random()*pool.length)];
+  for(let i=0;i<2;i++){
+    const rival = pool[Math.floor(Math.random()*pool.length)];
+    if (rival.fitness > mejor.fitness) mejor = rival;
+  }
+  return mejor;
+}
+function siguienteGeneracion(){
+  coches.sort((a,b)=>b.fitness-a.fitness);
+  mejorGen = coches[0].fitness;
+  recordGlobal = Math.max(recordGlobal, mejorGen);
+  const elite = coches.slice(0, 4);
+  const nuevos = [];
+  // elitismo: los 4 mejores pasan intactos
+  for(const e of elite){ const c = new Coche(e.pesos.slice()); nuevos.push(c); }
+  while(nuevos.length < POBLACION){
+    const pa = torneo(coches), ma = torneo(coches);
+    const hijo = pa.pesos.map((w,i)=> Math.random()<0.5 ? w : ma.pesos[i]);
+    for(let i=0;i<hijo.length;i++)
+      if (Math.random() < tasaMutacion) hijo[i] += (Math.random()*2-1)*0.6;
+    nuevos.push(new Coche(hijo));
+  }
+  coches = nuevos;
+  gen++;
+}
+
+/* ---------- dibujo ---------- */
+function dibujarPista(){
+  cx.fillStyle = '#232f40'; cx.fillRect(0,0,W,H);
+  // asfalto
+  cx.beginPath();
+  cx.moveTo(ext[0].x, ext[0].y);
+  for(const p of ext) cx.lineTo(p.x,p.y);
+  cx.closePath();
+  cx.moveTo(int_[0].x, int_[0].y);
+  for(let i=int_.length-1;i>=0;i--) cx.lineTo(int_[i].x,int_[i].y);
+  cx.closePath();
+  cx.fillStyle = '#2e3c52'; cx.fill('evenodd');
+  // bordes
+  for(const anillo of [ext,int_]){
+    cx.beginPath();
+    cx.moveTo(anillo[0].x, anillo[0].y);
+    for(const p of anillo) cx.lineTo(p.x,p.y);
+    cx.closePath();
+    cx.strokeStyle = '#e8e4d8'; cx.lineWidth = 2; cx.stroke();
+  }
+  // meta
+  const m = checkpoints[0];
+  cx.fillStyle = '#f2a541';
+  cx.fillRect(m.x-4, m.y-26, 8, 52);
+}
+function dibujarCoche(c, esLider){
+  cx.save();
+  cx.translate(c.x, c.y); cx.rotate(c.ang);
+  if (esLider && c.vivo){
+    // sensores del líder
+    for(let s=0;s<ANGULOS_SENSOR.length;s++){
+      cx.strokeStyle = 'rgba(242,165,65,.35)';
+      cx.beginPath(); cx.moveTo(0,0);
+      cx.lineTo(Math.cos(ANGULOS_SENSOR[s])*c.sensores[s]*ALCANCE,
+                Math.sin(ANGULOS_SENSOR[s])*c.sensores[s]*ALCANCE);
+      cx.stroke();
+    }
+  }
+  cx.fillStyle = !c.vivo ? 'rgba(209,96,94,.35)'
+               : esLider ? '#f2a541' : 'rgba(127,182,133,.8)';
+  cx.fillRect(-9,-5,18,10);
+  cx.restore();
+}
+
+/* ---------- bucle ---------- */
+const $gen=document.getElementById('gen'), $vivos=document.getElementById('vivos'),
+      $rec=document.getElementById('record'), $mej=document.getElementById('mejor');
+function frame(){
+  for(let t=0;t<turbo;t++){
+    let vivos = 0, lider = null;
+    for(const c of coches){
+      c.paso(1.6);
+      if(c.vivo) vivos++;
+      if(!lider || c.fitness > lider.fitness) lider = c;
+    }
+    if (vivos === 0) siguienteGeneracion();
+  }
+  dibujarPista();
+  let lider = coches[0];
+  for(const c of coches) if (c.fitness > lider.fitness) lider = c;
+  for(const c of coches) if (c!==lider) dibujarCoche(c,false);
+  dibujarCoche(lider,true);
+  $gen.textContent = gen;
+  $vivos.textContent = coches.filter(c=>c.vivo).length;
+  $rec.textContent = recordGlobal;
+  $mej.textContent = mejorGen;
+  requestAnimationFrame(frame);
+}
+
+/* ---------- controles ---------- */
+document.getElementById('mutacion').addEventListener('input', e=>{
+  tasaMutacion = e.target.value/100;
+  document.getElementById('mutval').textContent = e.target.value+'%';
+});
+document.getElementById('turbo').addEventListener('input', e=>{
+  turbo = +e.target.value;
+  document.getElementById('turboval').textContent = '×'+e.target.value;
+});
+document.getElementById('reiniciar').addEventListener('click', ()=>{
+  semilla = Math.random()*100;
+  gen = 1; recordGlobal = 0; mejorGen = 0;
+  construirPista(semilla); construirMuros(); nuevaPoblacion();
+});
+
+construirPista(semilla); construirMuros(); nuevaPoblacion();
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
