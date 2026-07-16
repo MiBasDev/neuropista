@@ -1,0 +1,49 @@
+  :root{
+    --pizarra:#1b2431;      /* fondo: pizarra azulada de taller */
+    --pizarra-2:#232f40;
+    --tiza:#e8e4d8;         /* texto: tiza cálida */
+    --ambar:#f2a541;        /* acento: ámbar de faro */
+    --verde-tele:#7fb685;   /* telemetría ok */
+    --rojo-tele:#d1605e;    /* choque */
+    --linea:#3a4a60;
+    font-size:16px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--pizarra);
+    color:var(--tiza);
+    font-family:Georgia,'Times New Roman',serif;
+    min-height:100vh;display:flex;flex-direction:column;align-items:center;
+  }
+  header{width:100%;max-width:960px;padding:2rem 1rem 1rem;}
+  h1{font-size:2rem;font-weight:normal;letter-spacing:.02em}
+  h1 em{color:var(--ambar);font-style:normal}
+  .sub{font-family:'Courier New',monospace;font-size:.8rem;color:#8fa0b8;margin-top:.35rem}
+  main{width:100%;max-width:960px;padding:0 1rem 3rem}
+  #lienzo{width:100%;border:1px solid var(--linea);border-radius:6px;background:var(--pizarra-2);display:block;touch-action:none}
+  .panel{
+    display:flex;flex-wrap:wrap;gap:1rem;align-items:center;
+    font-family:'Courier New',monospace;font-size:.85rem;
+    border:1px solid var(--linea);border-top:none;border-radius:0 0 6px 6px;
+    padding:.75rem 1rem;background:#161e29;
+  }
+  .dato b{color:var(--ambar);font-weight:normal}
+  button{
+    font-family:'Courier New',monospace;font-size:.85rem;
+    background:none;border:1px solid var(--ambar);color:var(--ambar);
+    padding:.4rem .9rem;border-radius:4px;cursor:pointer;
+  }
+  button:hover,button:focus-visible{background:var(--ambar);color:var(--pizarra);outline:none}
+  label{font-family:'Courier New',monospace;font-size:.8rem;display:flex;gap:.5rem;align-items:center}
+  input[type=range]{accent-color:var(--ambar)}
+  .nota{margin-top:1.25rem;line-height:1.6;color:#b9c2d0;}
+  .nota code{font-family:'Courier New',monospace;color:var(--ambar)}
+  .grafico{border:1px solid var(--linea);border-radius:6px;margin-top:1.25rem;
+           padding:1rem;background:#161e29}
+  .grafico h2{font-family:'Courier New',monospace;font-size:.8rem;font-weight:normal;
+              color:#8fa0b8;margin-bottom:.6rem}
+  .grafico svg{width:100%;height:auto;display:block}
+  .leyenda{font-family:'Courier New',monospace;font-size:.72rem;color:#8fa0b8;
+           margin-top:.5rem;display:flex;gap:1.25rem}
+  .leyenda i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:.35rem}
+  @media (prefers-reduced-motion: reduce){ .parpadeo{animation:none} }
