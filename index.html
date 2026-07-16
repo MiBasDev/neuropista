@@ -45,6 +45,14 @@
   input[type=range]{accent-color:var(--ambar)}
   .nota{margin-top:1.25rem;line-height:1.6;color:#b9c2d0;max-width:64ch}
   .nota code{font-family:'Courier New',monospace;color:var(--ambar)}
+  .grafico{border:1px solid var(--linea);border-radius:6px;margin-top:1.25rem;
+           padding:1rem;background:#161e29}
+  .grafico h2{font-family:'Courier New',monospace;font-size:.8rem;font-weight:normal;
+              color:#8fa0b8;margin-bottom:.6rem}
+  .grafico svg{width:100%;height:auto;display:block}
+  .leyenda{font-family:'Courier New',monospace;font-size:.72rem;color:#8fa0b8;
+           margin-top:.5rem;display:flex;gap:1.25rem}
+  .leyenda i{display:inline-block;width:16px;height:3px;vertical-align:middle;margin-right:.35rem}
   @media (prefers-reduced-motion: reduce){ .parpadeo{animation:none} }
 </style>
 </head>
@@ -63,6 +71,16 @@
     <label>mutación <input type="range" id="mutacion" min="1" max="30" value="8"> <span id="mutval">8%</span></label>
     <label>velocidad <input type="range" id="turbo" min="1" max="6" value="1"> <span id="turboval">×1</span></label>
     <button id="reiniciar">reiniciar evolución</button>
+    <button id="campeon" style="display:none"></button>
+  </div>
+  <div class="grafico">
+    <h2>evolución del fitness · checkpoints alcanzados por generación</h2>
+    <svg id="grafFitness" viewBox="0 0 928 190" role="img"
+         aria-label="Fitness del mejor coche y media de la población por generación"></svg>
+    <div class="leyenda">
+      <span><i style="background:#f2a541"></i>mejor de la generación</span>
+      <span><i style="background:#7fb685"></i>media de la población</span>
+    </div>
   </div>
   <p class="nota">
     Cada coche lleva una red neuronal diminuta (<code>5 sensores → 6 neuronas → giro + acelerador</code>).
@@ -199,6 +217,71 @@ class Coche{
 const POBLACION = 60;
 let coches = [], gen = 1, recordGlobal = 0, mejorGen = 0;
 let tasaMutacion = 0.08, turbo = 1, semilla = 1;
+let historial = []; // {mejor, media} por generación
+
+/* ---------- gráfica de fitness ---------- */
+function dibujarHistorial(){
+  const svg = document.getElementById('grafFitness');
+  if (historial.length < 2){ svg.innerHTML = ''; return; }
+  const W=928, H=190, m={t:12, r:14, b:24, l:38};
+  const max = Math.max(...historial.map(h=>h.mejor)) * 1.08 || 1;
+  const x = i => m.l + i*(W-m.l-m.r)/(historial.length-1);
+  const y = v => H-m.b - v*(H-m.t-m.b)/max;
+  let ejes = '';
+  for(let k=0;k<=3;k++){
+    const v = max*k/3;
+    ejes += `<line x1="${m.l}" y1="${y(v)}" x2="${W-m.r}" y2="${y(v)}" stroke="#2c394e"/>`
+          + `<text x="${m.l-6}" y="${y(v)+3}" text-anchor="end" font-size="10" fill="#8fa0b8" font-family="Courier New">${Math.round(v)}</text>`;
+  }
+  const linea = serie => historial.map((h,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(h[serie]).toFixed(1)}`).join('');
+  const etiqueta = i => `<text x="${x(i)}" y="${H-6}" text-anchor="middle" font-size="10" fill="#8fa0b8" font-family="Courier New">g${i+1}</text>`;
+  svg.innerHTML = ejes
+    + `<path d="${linea('media')}" fill="none" stroke="#7fb685" stroke-width="1.6" opacity=".85"/>`
+    + `<path d="${linea('mejor')}" fill="none" stroke="#f2a541" stroke-width="2.2"/>`
+    + etiqueta(0) + etiqueta(Math.floor((historial.length-1)/2)) + etiqueta(historial.length-1);
+}
+
+/* ---------- campeón persistente (localStorage) ---------- */
+const CLAVE_CAMPEON = 'neuropista_campeon';
+function guardarCampeon(c){
+  try{
+    const previo = JSON.parse(localStorage.getItem(CLAVE_CAMPEON) || 'null');
+    if (!previo || c.fitness > previo.fitness){
+      localStorage.setItem(CLAVE_CAMPEON, JSON.stringify({
+        pesos: c.pesos, fitness: c.fitness, semilla, gen,
+        fecha: new Date().toISOString().slice(0,10),
+      }));
+      refrescarBotonCampeon();
+    }
+  }catch(e){ /* modo privado o storage lleno: la demo sigue sin persistencia */ }
+}
+function refrescarBotonCampeon(){
+  const b = document.getElementById('campeon');
+  try{
+    const c = JSON.parse(localStorage.getItem(CLAVE_CAMPEON) || 'null');
+    if (c){
+      b.style.display = 'inline-block';
+      b.textContent = `cargar campeón (${c.fitness} cp · ${c.fecha})`;
+    }
+  }catch(e){}
+}
+function cargarCampeon(){
+  let c;
+  try{ c = JSON.parse(localStorage.getItem(CLAVE_CAMPEON) || 'null'); }catch(e){}
+  if (!c) return;
+  semilla = c.semilla;                    // el campeón aprendió ESTE circuito
+  construirPista(semilla); construirMuros();
+  gen = 1; recordGlobal = 0; mejorGen = 0; historial = [];
+  dibujarHistorial();
+  // población sembrada con el campeón: una copia intacta + variaciones suaves
+  coches = Array.from({length: POBLACION}, (_, i) => {
+    const p = c.pesos.slice();
+    if (i > 0)
+      for(let k=0;k<p.length;k++)
+        if (Math.random() < 0.05) p[k] += (Math.random()*2-1)*0.3;
+    return new Coche(p);
+  });
+}
 
 function nuevaPoblacion(){
   coches = Array.from({length:POBLACION}, () => new Coche());
@@ -215,6 +298,10 @@ function siguienteGeneracion(){
   coches.sort((a,b)=>b.fitness-a.fitness);
   mejorGen = coches[0].fitness;
   recordGlobal = Math.max(recordGlobal, mejorGen);
+  const media = coches.reduce((s,c)=>s+c.fitness,0) / coches.length;
+  historial.push({mejor: mejorGen, media});
+  guardarCampeon(coches[0]);
+  dibujarHistorial();
   const elite = coches.slice(0, 4);
   const nuevos = [];
   // elitismo: los 4 mejores pasan intactos
@@ -310,11 +397,14 @@ document.getElementById('turbo').addEventListener('input', e=>{
 });
 document.getElementById('reiniciar').addEventListener('click', ()=>{
   semilla = Math.random()*100;
-  gen = 1; recordGlobal = 0; mejorGen = 0;
+  gen = 1; recordGlobal = 0; mejorGen = 0; historial = [];
+  dibujarHistorial();
   construirPista(semilla); construirMuros(); nuevaPoblacion();
 });
+document.getElementById('campeon').addEventListener('click', cargarCampeon);
 
 construirPista(semilla); construirMuros(); nuevaPoblacion();
+refrescarBotonCampeon();
 requestAnimationFrame(frame);
 })();
 </script>
