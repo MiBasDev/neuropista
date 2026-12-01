@@ -9,7 +9,7 @@
 <body>
 <header>
   <h1>NeuroPista<em>_</em></h1>
-  <p class="sub">algoritmo genético + red neuronal · nadie programa a estos coches: evolucionan</p>
+  <p class="sub">algoritmo genético + red neuronal · motor en Rust → WebAssembly · nadie programa a estos coches: evolucionan</p>
 </header>
 <main>
   <canvas id="lienzo" width="928" height="520" aria-label="Simulación de coches evolucionando en un circuito"></canvas>
@@ -18,8 +18,11 @@
     <span class="dato">vivos <b id="vivos">0</b></span>
     <span class="dato">récord <b id="record">0</b> m</span>
     <span class="dato">mejor gen. <b id="mejor">0</b> m</span>
+    <span class="dato">ritmo <b id="ritmo">0</b> gen/s</span>
     <label>mutación <input type="range" id="mutacion" min="1" max="30" value="8"> <span id="mutval">8%</span></label>
     <label>velocidad <input type="range" id="turbo" min="1" max="6" value="1"> <span id="turboval">×1</span></label>
+    <label><input type="checkbox" id="turbomax"> turbo máx.</label>
+    <label>coches <input type="range" id="poblacion" min="20" max="400" step="10" value="60"> <span id="pobval">60</span></label>
     <button id="reiniciar">reiniciar evolución</button>
     <button id="campeon" style="display:none"></button>
   </div>
@@ -34,19 +37,19 @@
   </div>
   <p class="nota">
     Cada coche lleva una red neuronal diminuta (<code>5 sensores → 6 neuronas → giro + acelerador</code>).
-    En la generación 1 los pesos son aleatorios y chocan en segundos. Cuando mueren todos,
-    los que llegaron más lejos se cruzan entre sí, sus «hijos» heredan los pesos con
-    pequeñas mutaciones, y la pista vuelve a empezar. En torno a la generación 15–30
-    suele aparecer un linaje que completa vueltas enteras.
+    En la generación 1 los pesos son aleatorios y chocan en segundos. Cuando mueren todos
+    (o completan tres vueltas), los que llegaron más lejos se cruzan entre sí, sus «hijos»
+    heredan los pesos con pequeñas mutaciones, y la pista vuelve a empezar. En torno a la
+    generación 15–30 suele aparecer un linaje que completa vueltas enteras.
+    La simulación entera corre en Rust compilado a WebAssembly; el navegador solo dibuja.
+    Con <code>turbo máx.</code> el motor simula todo lo que cabe en cada frame.
   </p>
 </main>
-<script src="js/pista.js"></script>
-<script src="js/red.js"></script>
-<script src="js/coche.js"></script>
-<script src="js/evolucion.js"></script>
+<script src="js/motor-wasm.js"></script>
+<script src="js/motor.js"></script>
 <script src="js/grafica.js"></script>
-<script src="js/campeon.js"></script>
 <script src="js/dibujo.js"></script>
+<script src="js/campeon.js"></script>
 <script src="js/principal.js"></script>
 </body>
 </html>

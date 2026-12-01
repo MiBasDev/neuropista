@@ -2,6 +2,7 @@
 /* ---------- gráfica de fitness ---------- */
 function dibujarHistorial(){
   const svg = document.getElementById('grafFitness');
+  const historial = Motor.historial();
   if (historial.length < 2){ svg.innerHTML = ''; return; }
   const W=928, H=190, m={t:12, r:14, b:24, l:38};
   const max = Math.max(...historial.map(h=>h.mejor)) * 1.08 || 1;

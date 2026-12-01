@@ -1,46 +1,73 @@
 "use strict";
 /* ---------- bucle ---------- */
-const $gen=document.getElementById('gen'), $vivos=document.getElementById('vivos'),
-      $rec=document.getElementById('record'), $mej=document.getElementById('mejor');
+const DT = 1.6;
+const PRESUPUESTO_TURBO_MS = 12; // deja margen para dibujar dentro de un frame de 16 ms
+let turbo = 1, turboMax = false, poblacion = 60;
+
+const $ = id => document.getElementById(id);
+const $gen=$('gen'), $vivos=$('vivos'), $rec=$('record'), $mej=$('mejor'), $ritmo=$('ritmo');
+let ritmo = { t: performance.now(), gen: 1 };
+
 function frame(){
-  for(let t=0;t<turbo;t++){
-    let vivos = 0, lider = null;
-    for(const c of coches){
-      c.paso(1.6);
-      if(c.vivo) vivos++;
-      if(!lider || c.fitness > lider.fitness) lider = c;
-    }
-    if (vivos === 0) siguienteGeneracion();
+  let cerradas = 0;
+  if (turboMax){
+    // sin límite: tantos ticks como quepan en el presupuesto del frame
+    const t0 = performance.now();
+    do { cerradas += Motor.avanzar(40, DT); } while (performance.now() - t0 < PRESUPUESTO_TURBO_MS);
+  } else {
+    cerradas = Motor.avanzar(turbo, DT);
   }
+  if (cerradas){ guardarCampeon(); dibujarHistorial(); }
+
   dibujarPista();
-  let lider = coches[0];
-  for(const c of coches) if (c.fitness > lider.fitness) lider = c;
-  for(const c of coches) if (c!==lider) dibujarCoche(c,false);
-  dibujarCoche(lider,true);
-  $gen.textContent = gen;
-  $vivos.textContent = coches.filter(c=>c.vivo).length;
-  $rec.textContent = recordGlobal;
-  $mej.textContent = mejorGen;
+  dibujarCoches();
+
+  $gen.textContent = Motor.gen;
+  $vivos.textContent = Motor.vivos;
+  $rec.textContent = Motor.record;
+  $mej.textContent = Motor.mejorGen;
+  const ahora = performance.now();
+  if (ahora - ritmo.t > 1000){
+    $ritmo.textContent = ((Motor.gen - ritmo.gen) * 1000 / (ahora - ritmo.t)).toFixed(1);
+    ritmo = { t: ahora, gen: Motor.gen };
+  }
   requestAnimationFrame(frame);
 }
 
-/* ---------- controles ---------- */
-document.getElementById('mutacion').addEventListener('input', e=>{
-  tasaMutacion = e.target.value/100;
-  document.getElementById('mutval').textContent = e.target.value+'%';
-});
-document.getElementById('turbo').addEventListener('input', e=>{
-  turbo = +e.target.value;
-  document.getElementById('turboval').textContent = '×'+e.target.value;
-});
-document.getElementById('reiniciar').addEventListener('click', ()=>{
-  semilla = Math.random()*100;
-  gen = 1; recordGlobal = 0; mejorGen = 0; historial = [];
+function reiniciar(semilla){
+  Motor.iniciar(semilla, poblacion, W, H);
+  Motor.setMutacion(+$('mutacion').value/100);
+  ritmo = { t: performance.now(), gen: 1 };
   dibujarHistorial();
-  construirPista(semilla); construirMuros(); nuevaPoblacion();
-});
-document.getElementById('campeon').addEventListener('click', cargarCampeon);
+}
 
-construirPista(semilla); construirMuros(); nuevaPoblacion();
-refrescarBotonCampeon();
-requestAnimationFrame(frame);
+/* ---------- controles ---------- */
+$('mutacion').addEventListener('input', e=>{
+  Motor.setMutacion(e.target.value/100);
+  $('mutval').textContent = e.target.value+'%';
+});
+$('turbo').addEventListener('input', e=>{
+  turbo = +e.target.value;
+  $('turboval').textContent = '×'+e.target.value;
+});
+$('turbomax').addEventListener('change', e=>{
+  turboMax = e.target.checked;
+  $('turbo').disabled = turboMax;
+});
+$('poblacion').addEventListener('input', e=>{ $('pobval').textContent = e.target.value; });
+$('poblacion').addEventListener('change', e=>{
+  poblacion = +e.target.value;
+  reiniciar(Motor.semilla);                // cambiar el tamaño reinicia la evolución en la misma pista
+});
+$('reiniciar').addEventListener('click', ()=> reiniciar(Math.random()*100));
+$('campeon').addEventListener('click', cargarCampeon);
+
+Motor.cargar().then(()=>{
+  reiniciar(1);
+  refrescarBotonCampeon();
+  requestAnimationFrame(frame);
+}).catch(err=>{
+  console.error(err);
+  $('lienzo').insertAdjacentHTML('afterend',
+    '<p class="nota">No se ha podido cargar el motor WebAssembly en este navegador.</p>');
+});
