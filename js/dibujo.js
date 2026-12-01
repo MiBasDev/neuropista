@@ -1,6 +1,11 @@
 "use strict";
 /* ---------- dibujo ---------- */
+const cv = document.getElementById('lienzo');
+const cx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+
 function dibujarPista(){
+  const { ext, int: int_, checkpoints } = Motor.pista;
   cx.fillStyle = '#232f40'; cx.fillRect(0,0,W,H);
   // asfalto
   cx.beginPath();
@@ -24,21 +29,32 @@ function dibujarPista(){
   cx.fillStyle = '#f2a541';
   cx.fillRect(m.x-4, m.y-26, 8, 52);
 }
-function dibujarCoche(c, esLider){
+
+const COLOR_ESTADO = ['rgba(209,96,94,.35)', 'rgba(127,182,133,.8)', '#e8e4d8']; // muerto, vivo, meta
+
+function dibujarCoche(d, o, esLider){
+  const x = d[o], y = d[o+1], ang = d[o+2], estado = d[o+3];
   cx.save();
-  cx.translate(c.x, c.y); cx.rotate(c.ang);
-  if (esLider && c.vivo){
+  cx.translate(x, y); cx.rotate(ang);
+  if (esLider && estado === 1){
     // sensores del líder
-    for(let s=0;s<ANGULOS_SENSOR.length;s++){
-      cx.strokeStyle = 'rgba(242,165,65,.35)';
+    const { ANGULOS, ALCANCE } = Motor.K;
+    cx.strokeStyle = 'rgba(242,165,65,.35)';
+    for(let s=0;s<ANGULOS.length;s++){
+      const r = d[o+5+s]*ALCANCE;
       cx.beginPath(); cx.moveTo(0,0);
-      cx.lineTo(Math.cos(ANGULOS_SENSOR[s])*c.sensores[s]*ALCANCE,
-                Math.sin(ANGULOS_SENSOR[s])*c.sensores[s]*ALCANCE);
+      cx.lineTo(Math.cos(ANGULOS[s])*r, Math.sin(ANGULOS[s])*r);
       cx.stroke();
     }
   }
-  cx.fillStyle = !c.vivo ? 'rgba(209,96,94,.35)'
-               : esLider ? '#f2a541' : 'rgba(127,182,133,.8)';
+  cx.fillStyle = esLider && estado !== 0 ? '#f2a541' : COLOR_ESTADO[estado];
   cx.fillRect(-9,-5,18,10);
   cx.restore();
+}
+
+function dibujarCoches(){
+  const { datos, stride } = Motor.coches(), lider = Motor.lider;
+  const n = datos.length / stride;
+  for(let i=0;i<n;i++) if (i !== lider) dibujarCoche(datos, i*stride, false);
+  dibujarCoche(datos, lider*stride, true);
 }

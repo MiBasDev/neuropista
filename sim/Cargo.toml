@@ -1,0 +1,21 @@
+[package]
+name = "neuropista-sim"
+version = "0.1.0"
+edition = "2024"
+description = "Motor de NeuroPista: pista, red 5-6-2, física de los coches y algoritmo genético"
+license = "MIT"
+publish = false
+
+[lib]
+# cdylib → el .wasm que carga el navegador; rlib → para `cargo test` y el bench nativo
+crate-type = ["cdylib", "rlib"]
+
+# Sin dependencias a propósito: el motor exporta funciones `extern "C"` y el JS
+# lee la memoria lineal con Float32Array/Float64Array. Ni wasm-bindgen ni glue.
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
